@@ -6,8 +6,8 @@
 # ==============================================
 
 # Configuration
-BASE_MODEL_PATH="$HOME/.cache/huggingface/hub/models--unsloth--qwen3-14b-unsloth-bnb-4bit/snapshots/46105e245750aad3be7fd1d81c21cb03a0e438ed"
-LORA_ADAPTER_PATH="/data/users/tarun/proof-distillation/proof_distillation_20250729_161810/lora_model"
+BASE_MODEL_ID="unsloth/Qwen3-14B-unsloth-bnb-4bit"
+LORA_ADAPTER_PATH="/home/proj/24/cdstarung/backup/5920/scratch/proof_distillation_20250730_145312/lora_model"
 ADAPTER_NAME="ineqmath_lora"
 MODEL_NAME="Qwen3-14B-LoRA-ineqmath"
 TOKENS=10000
@@ -18,10 +18,7 @@ echo "Starting Qwen3-14B LoRA Model Evaluation"
 echo "=========================================="
 
 # Validation
-if [ ! -d "$BASE_MODEL_PATH" ] || [ ! -f "$BASE_MODEL_PATH/config.json" ]; then
-    echo "ERROR: Base model not found at: $BASE_MODEL_PATH"
-    exit 1
-fi
+echo "✓ Using base model: $BASE_MODEL_ID"
 
 if [ ! -d "$LORA_ADAPTER_PATH" ] || [ ! -f "$LORA_ADAPTER_PATH/adapter_model.safetensors" ]; then
     echo "ERROR: LoRA adapter not found at: $LORA_ADAPTER_PATH"
@@ -43,7 +40,7 @@ echo "Running solve.py with LoRA support..."
 python solve.py \
     --test_data_path ../../data/json/dev.json \
     --output_path ../../results/models_results_dev_data/ \
-    --llm_engine_name "vllm-$BASE_MODEL_PATH" \
+    --llm_engine_name "vllm-$BASE_MODEL_ID" \
     --run_label "$LABEL" \
     --use_cache \
     --max_workers 2 \
