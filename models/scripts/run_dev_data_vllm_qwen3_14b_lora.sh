@@ -7,7 +7,12 @@
 
 # Configuration
 BASE_MODEL_ID="unsloth/Qwen3-14B-unsloth-bnb-4bit"
-LORA_ADAPTER_PATH="/home/proj/24/cdstarung/backup/5920/scratch/proof_distillation_20250730_145312/lora_model"
+# Use RAID-mounted path when running in Docker, fallback to home path for local testing
+if [ -d "/workspace/scratch/lora_model" ]; then
+    LORA_ADAPTER_PATH="/workspace/scratch/lora_model"
+else
+    LORA_ADAPTER_PATH="/home/proj/24/cdstarung/backup/5920/scratch/proof_distillation_20250730_145312/lora_model"
+fi
 ADAPTER_NAME="ineqmath_lora"
 MODEL_NAME="Qwen3-14B-LoRA-ineqmath"
 TOKENS=10000
@@ -25,8 +30,13 @@ if [ ! -d "$LORA_ADAPTER_PATH" ] || [ ! -f "$LORA_ADAPTER_PATH/adapter_model.saf
     exit 1
 fi
 
-if [ ! -f "../../data/json/dev.json" ]; then
-    echo "ERROR: Dev dataset not found"
+# Check for dev dataset in different possible locations
+if [ -f "data/json/dev.json" ]; then
+    DEV_DATA_PATH="data/json/dev.json"
+elif [ -f "../../data/json/dev.json" ]; then
+    DEV_DATA_PATH="../../data/json/dev.json"
+else
+    echo "ERROR: Dev dataset not found in data/json/dev.json or ../../data/json/dev.json"
     exit 1
 fi
 
@@ -36,10 +46,17 @@ echo "✓ Using port: $PORT"
 # Run evaluation with LoRA support
 LABEL="${MODEL_NAME}_dev_tokens_${TOKENS}"
 
+# Determine output path based on environment
+if [ -d "/workspace/scratch" ]; then
+    OUTPUT_PATH="/workspace/scratch/results/models_results_dev_data/"
+else
+    OUTPUT_PATH="../../results/models_results_dev_data/"
+fi
+
 echo "Running solve.py with LoRA support..."
-python solve.py \
-    --test_data_path ../../data/json/dev.json \
-    --output_path ../../results/models_results_dev_data/ \
+python models/scripts/solve.py \
+    --test_data_path $DEV_DATA_PATH \
+    --output_path $OUTPUT_PATH \
     --llm_engine_name "vllm-$BASE_MODEL_ID" \
     --run_label "$LABEL" \
     --use_cache \
@@ -58,14 +75,14 @@ fi
 
 # Generate results
 echo "Generating results..."
-python generate_results.py \
-    --result_dir ../../results/models_results_dev_data/ \
+python models/scripts/generate_results.py \
+    --result_dir $OUTPUT_PATH \
     --run_label "$LABEL" \
     --use_cache \
     --max_workers 16
 
 echo "=========================================="
 echo "✓ Evaluation completed successfully!"
-echo "Results: ../../results/models_results_dev_data/$LABEL/results.json"
+echo "Results: $OUTPUT_PATH$LABEL/results.json"
 echo "Port used: $PORT"
 echo "==========================================" 
