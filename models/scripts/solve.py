@@ -23,9 +23,14 @@ class ProblemSolver:
     BOUND_HINT_PROMPT = "Task description: Please solve the problem with clear, rigorous, and logically sound steps. At the end of your response, state your answer in exactly this format: 'The answer is $C=X$', where X is your calculated numerical bound value. Example: 'The answer is $C=1$'."
     RELATION_HINT_PROMPT = "Task description: Please solve the problem with clear, rigorous, and logically sound steps. At the end of your response, state your answer in exactly this format: 'The answer is (Letter) Symbol', where Letter is one of the given options. Example: 'The answer is (A) $\\leq$'."
     
-    def __init__(self, llm_engine_name: str, use_cache: bool = False, vllm_config_path: str = None):
+    def __init__(self, llm_engine_name: str, use_cache: bool = False, vllm_config_path: str = None, 
+                 vllm_port: int = 8888, enable_lora: bool = False, lora_modules: str = None, max_lora_rank: int = 64):
         from models.engines.factory import create_llm_engine
         self.vllm_config_path = vllm_config_path
+        self.vllm_port = vllm_port
+        self.enable_lora = enable_lora
+        self.lora_modules = lora_modules
+        self.max_lora_rank = max_lora_rank
         self.engine_name = llm_engine_name
         self.vllm_server_process = None
         # if vllm, set up the vllm server
@@ -33,7 +38,7 @@ class ProblemSolver:
             self.setup_vllm_server()
             # Register cleanup function to be called when script exits
             atexit.register(self.cleanup)
-        self.llm_engine = create_llm_engine(llm_engine_name, use_cache)
+        self.llm_engine = create_llm_engine(llm_engine_name, use_cache, vllm_port=self.vllm_port)
         
     def cleanup(self):
         """Clean up resources, especially VLLM server process"""
@@ -82,9 +87,24 @@ class ProblemSolver:
             raise ValueError(f"VLLM config path does not exist: {self.vllm_config_path}")
             
         # Start the VLLM server
-        command = ["vllm", "serve", self.engine_name.replace("vllm-", ""), "--port", "8888", "--host", "0.0.0.0"]
+        command = ["vllm", "serve", self.engine_name.replace("vllm-", ""), "--port", str(self.vllm_port), "--host", "0.0.0.0"]
+        
+        # Add LoRA support if enabled
+        if self.enable_lora:
+            command.extend(["--enable-lora"])
+            command.extend(["--max-lora-rank", str(self.max_lora_rank)])
+            
+            # Parse and add LoRA modules
+            if self.lora_modules:
+                for module_spec in self.lora_modules.split(','):
+                    module_spec = module_spec.strip()
+                    if '=' in module_spec:
+                        command.extend(["--lora-modules", module_spec])
+                    else:
+                        print(f"Warning: Invalid LoRA module specification: {module_spec}")
+        
         if self.vllm_config_path is not None:
-            command = ["vllm", "serve", "--config", self.vllm_config_path, "--port", "8888", "--host", "0.0.0.0"]
+            command = ["vllm", "serve", "--config", self.vllm_config_path, "--port", str(self.vllm_port), "--host", "0.0.0.0"]
 
         import threading
         import queue
@@ -247,6 +267,13 @@ def parse_arguments():
     parser.add_argument("--max_workers", type=int, default=1)
     parser.add_argument("--dev", action="store_true", default=False, help="Use full dataset. If not set, start from index 100.")
     parser.add_argument("--vllm_config_path", type=str, default=None, help="Path to VLLM config file.")
+    
+    # LoRA and vLLM server configuration
+    parser.add_argument("--vllm_port", type=int, default=8888, help="Port for vLLM server.")
+    parser.add_argument("--enable_lora", action="store_true", default=False, help="Enable LoRA support in vLLM.")
+    parser.add_argument("--lora_modules", type=str, default=None, help="LoRA modules in format 'name=path,name2=path2'")
+    parser.add_argument("--max_lora_rank", type=int, default=64, help="Maximum LoRA rank.")
+    
     return parser.parse_args()
 
 if __name__ == "__main__":
@@ -263,7 +290,8 @@ if __name__ == "__main__":
         test_data = [dict(item) for item in ds['test']]  # Convert Dataset to list of dicts
 
     # Initialize solver
-    solver = ProblemSolver(args.llm_engine_name, args.use_cache, args.vllm_config_path)
+    solver = ProblemSolver(args.llm_engine_name, args.use_cache, args.vllm_config_path, 
+                 vllm_port=args.vllm_port, enable_lora=args.enable_lora, lora_modules=args.lora_modules, max_lora_rank=args.max_lora_rank)
     
     try:    
         if args.test_num > 0:

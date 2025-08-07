@@ -57,8 +57,20 @@ class ChatVLLM(EngineLM, CachedEngine):
         except Exception as e:
             raise ValueError(f"Failed to connect to VLLM server. Please ensure the server is running and try again. Please ensure that the model is running at localhost:{self.vllm_port}.")
 
-        if self.client.models.list().data[0].id != self.model_string:
-            raise ValueError(f"The VLLM server is running, but the model {self.model_string} is not available. Please check the model name and try again.")
+        # Check if the model is available (for LoRA, we might have multiple models)
+        available_models = [model.id for model in self.client.models.list().data]
+        if self.model_string not in available_models:
+            print(f"Warning: Model {self.model_string} not found in available models: {available_models}")
+            # For LoRA, use the first non-base model (adapter) if available
+            lora_models = [m for m in available_models if m != self.model_string and not m.startswith('/')]
+            if lora_models:
+                self.active_model = lora_models[0]
+                print(f"Using LoRA adapter: {self.active_model}")
+            else:
+                self.active_model = available_models[0]
+                print(f"Using first available model: {self.active_model}")
+        else:
+            self.active_model = self.model_string
 
 
     def generate(self, content: Union[str, List[Union[str, bytes]]], system_prompt=None, **kwargs):
@@ -85,8 +97,9 @@ class ChatVLLM(EngineLM, CachedEngine):
         
 
         # Chat models without structured outputs
+        model_to_use = getattr(self, 'active_model', self.model_string)
         response = self.client.chat.completions.create(
-            model=self.model_string,
+            model=model_to_use,
             messages=[
                 {"role": "system", "content": sys_prompt_arg},
                 {"role": "user", "content": prompt},
@@ -140,8 +153,9 @@ class ChatVLLM(EngineLM, CachedEngine):
                 return cache_or_none
 
 
+        model_to_use = getattr(self, 'active_model', self.model_string)
         response = self.client.chat.completions.create(
-            model=self.model_string,
+            model=model_to_use,
             messages=[
                 {"role": "system", "content": sys_prompt_arg},
                 {"role": "user", "content": formatted_content},
