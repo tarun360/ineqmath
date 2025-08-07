@@ -15,7 +15,7 @@ else
 fi
 ADAPTER_NAME="ineqmath_lora"
 MODEL_NAME="Qwen3-14B-LoRA-ineqmath"
-TOKENS=10000
+TOKENS=40000
 PORT=8895  # Use different port to avoid conflicts
 
 echo "=========================================="
