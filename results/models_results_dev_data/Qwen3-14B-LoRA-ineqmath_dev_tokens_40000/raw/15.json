@@ -1,0 +1,13 @@
+{
+    "data_id": "15",
+    "problem": "In an acute triangle $ABC$, find the largest constant $C$ such that the following inequality holds for all angles $A, B, C$:\n$$\n\\frac{\\cos A}{\\cos B \\cos C}+\\frac{\\cos B}{\\cos C \\cos A}+\\frac{\\cos C}{\\cos A \\cos B} \\geq C\\left(\\frac{1}{1+\\cos A}+\\frac{1}{1+\\cos B}+\\frac{1}{1+\\cos C}\\right)\n$$",
+    "answer": "$C = 3$",
+    "type": "bound",
+    "data_split": "dev",
+    "solution": "",
+    "theorems": {},
+    "query": "Task description: Please solve the problem with clear, rigorous, and logically sound steps. At the end of your response, state your answer in exactly this format: 'The answer is $C=X$', where X is your calculated numerical bound value. Example: 'The answer is $C=1$'.\n\nProblem: In an acute triangle $ABC$, find the largest constant $C$ such that the following inequality holds for all angles $A, B, C$:\n$$\n\\frac{\\cos A}{\\cos B \\cos C}+\\frac{\\cos B}{\\cos C \\cos A}+\\frac{\\cos C}{\\cos A \\cos B} \\geq C\\left(\\frac{1}{1+\\cos A}+\\frac{1}{1+\\cos B}+\\frac{1}{1+\\cos C}\\right)\n$$\n\nSolution:",
+    "response": "",
+    "success": false,
+    "error": "Request timed out."
+}
