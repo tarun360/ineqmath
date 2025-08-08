@@ -46,6 +46,20 @@ fi
 
 cp -r $LORA_ADAPTER_SOURCE/* $LORA_ADAPTER_DEST/
 
+# Copy existing results to scratch directory for resume functionality
+echo "Copying existing results to scratch directory for resume functionality..."
+RESULTS_SOURCE="$PROJECT_DIR/results_grpo"
+RESULTS_DEST="$SCRATCH_DIR/results_grpo"
+
+if [ -d "$RESULTS_SOURCE" ]; then
+    echo "Copying existing results from $RESULTS_SOURCE to $RESULTS_DEST"
+    mkdir -p $RESULTS_DEST
+    cp -r $RESULTS_SOURCE/* $RESULTS_DEST/
+    echo "Existing results copied successfully"
+else
+    echo "No existing results found at $RESULTS_SOURCE - this will be a fresh run"
+fi
+
 echo "Code copied to $CODE_DIR"
 echo "LoRA adapter copied to $LORA_ADAPTER_DEST"
 

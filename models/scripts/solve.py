@@ -212,30 +212,54 @@ class ProblemSolver:
 """
         return text.strip()
 
+    def process_problem_with_retry(self, data: Dict[str, Any], output_dir: str, task_prompt: str, shot_num: int, max_retries: int = 3, **kwargs) -> None:
+        """Process a problem with retry mechanism"""
+        data_id = data["annot_id"] if "annot_id" in data else data["data_id"]
+        
+        for attempt in range(max_retries):
+            try:
+                problem = data["problem"]
+                prob_type = data["type"]
+                if "o1" in self.engine_name:
+                    query = self.build_query_o1(problem, prob_type)
+                else:
+                    query = self.build_query(problem, prob_type, task_prompt, shot_num)
+                
+                response = self.llm_engine(query, **kwargs)
+                
+                if not response:
+                    print(f'Response is empty for {data_id}, attempt {attempt + 1}/{max_retries}')
+                    if attempt == max_retries - 1:
+                        result = {**data, "prompt": query, "response": "", "success": False, "error": "Empty response after all retries"}
+                        self._save_results(result, output_dir, problem, query)
+                        return
+                    time.sleep(1)  # Brief pause before retry
+                    continue
+                
+                if type(response) == str:
+                    result = {**data, "prompt": query, "response": response, "success": True, "error": None}
+                    self._save_results(result, output_dir, problem, query)
+                    return  # Success, exit retry loop
+                else:
+                    print(f"Response of problem {data_id} is not a string. Response: {response}, attempt {attempt + 1}/{max_retries}")
+                    if attempt == max_retries - 1:
+                        result = {**data, "prompt": query, "response": "", "success": False, "error": f"Response is not a string after all retries. Response: {response}"}
+                        self._save_results(result, output_dir, problem, query)
+                        return
+                    time.sleep(1)  # Brief pause before retry
+                    continue
+                    
+            except Exception as e:
+                print(f"Error processing problem {data_id}, attempt {attempt + 1}/{max_retries}: {str(e)}")
+                if attempt == max_retries - 1:
+                    result = {**data, "query": query if 'query' in locals() else "", "response": "", "success": False, "error": f"Failed after {max_retries} attempts. Last error: {str(e)}"}
+                    self._save_results(result, output_dir, problem if 'problem' in locals() else "", query if 'query' in locals() else "")
+                    return
+                time.sleep(2)  # Longer pause before retry for exceptions
+
     def process_problem(self, data: Dict[str, Any], output_dir: str, task_prompt: str, shot_num: int, **kwargs) -> None:
-        data_id = data["annot_id"] if "annot_id" in data else data["data_id"] # NOTE
-
-        try:
-            problem = data["problem"]
-            prob_type = data["type"]
-            if "o1" in self.engine_name:
-                query = self.build_query_o1(problem, prob_type)
-            else:
-                query = self.build_query(problem, prob_type, task_prompt, shot_num)
-            response = self.llm_engine(query, **kwargs)
-            if not response:
-                print('response is empty')
-            if type(response) == str:
-                result = {**data, "prompt": query, "response": response, "success": True, "error": None}
-            else:
-                print(f"Response of problem {data_id} is not a string. Response: {response}")
-                result = {**data, "prompt": query, "response": "", "success": False, "error": f"Response is not a string. Response: {response}"}
-        except Exception as e:
-            print(f"Error processing problem {data_id}: {str(e)}")
-            result = {**data, "query": query, "response": "", "success": False, "error": str(e)}
-
-        # print(f"Saving results for {data_id}...")
-        self._save_results(result, output_dir, problem, query)
+        """Legacy method - now calls process_problem_with_retry with default retries"""
+        self.process_problem_with_retry(data, output_dir, task_prompt, shot_num, max_retries=3, **kwargs)
 
     def _save_results(self, result: Dict, output_dir: str, problem: str, query: str) -> None:
         os.makedirs(output_dir, exist_ok=True)
@@ -252,6 +276,56 @@ class ProblemSolver:
         md_path = os.path.join(output_dir, f"{data_id}.md")
         with open(md_path, "w") as f:
             f.write(md_text)
+
+    def load_existing_results(self, output_dir: str) -> Dict[str, Dict[str, Any]]:
+        """Load existing results from the output directory"""
+        existing_results = {}
+        print(f"Looking for existing results in: {output_dir}")
+        
+        if not os.path.exists(output_dir):
+            print(f"Output directory does not exist: {output_dir}")
+            
+            # Check if this might be a Docker environment and look for host system backup
+            if "/workspace/scratch" in output_dir:
+                host_backup_dir = output_dir.replace("/workspace/scratch", "../../")
+                print(f"Checking host system backup location: {host_backup_dir}")
+                if os.path.exists(host_backup_dir):
+                    print(f"Found host system backup, copying to current location...")
+                    import shutil
+                    try:
+                        shutil.copytree(host_backup_dir, output_dir, dirs_exist_ok=True)
+                        print(f"Successfully copied existing results from host system")
+                    except Exception as e:
+                        print(f"Failed to copy from host system: {e}")
+                        return existing_results
+                else:
+                    print(f"Host system backup not found either")
+                    return existing_results
+            else:
+                return existing_results
+        
+        print(f"Output directory exists: {output_dir}")
+        files = os.listdir(output_dir)
+        json_files = [f for f in files if f.endswith('.json')]
+        print(f"Found {len(files)} total files, {len(json_files)} JSON files")
+        
+        for filename in json_files:
+            file_path = os.path.join(output_dir, filename)
+            try:
+                with open(file_path, 'r') as f:
+                    result = json.load(f)
+                    data_id = result.get("annot_id") or result.get("data_id")
+                    if data_id:
+                        existing_results[data_id] = result
+                        print(f"Loaded result for {data_id}")
+                    else:
+                        print(f"Warning: No data_id or annot_id found in {filename}")
+            except Exception as e:
+                print(f"Error loading existing result {filename}: {str(e)}")
+        
+        print(f"Successfully loaded {len(existing_results)} existing results")
+        return existing_results
+
 def parse_arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument("--test_data_path", type=str, default="../../data/final_data_250320/data/test_data_241127.json")
@@ -273,6 +347,10 @@ def parse_arguments():
     parser.add_argument("--enable_lora", action="store_true", default=False, help="Enable LoRA support in vLLM.")
     parser.add_argument("--lora_modules", type=str, default=None, help="LoRA modules in format 'name=path,name2=path2'")
     parser.add_argument("--max_lora_rank", type=int, default=64, help="Maximum LoRA rank.")
+    
+    # Retry configuration
+    parser.add_argument("--max_retries", type=int, default=3, help="Maximum number of retries for failed problems")
+    parser.add_argument("--resume", action="store_true", default=True, help="Resume from failed results (default: True)")
     
     return parser.parse_args()
 
@@ -298,29 +376,79 @@ if __name__ == "__main__":
             random.seed(42)  # Set seed for reproducibility
             test_data = random.sample(test_data, min(args.test_num, len(test_data)))
         print(f"We have {len(test_data)} test cases in total.")
+        
         output_dir = os.path.join(args.output_path, args.run_label, "raw")
-        # Skip if already processed successfully
+        print(f"Output directory: {output_dir}")
+        
+        # Load existing results if resuming
+        existing_results = {}
+        if args.resume:
+            print("Loading existing results...")
+            existing_results = solver.load_existing_results(output_dir)
+            print(f"Found {len(existing_results)} existing results")
+            
+            if len(existing_results) == 0:
+                print("No existing results found - this appears to be a first-time run")
+            else:
+                print(f"Resuming from previous run with {len(existing_results)} existing results")
+        else:
+            print("Resume disabled, starting fresh")
+        
+        # Determine which problems to process
         test_data_to_process = []
+        failed_data_to_retry = []
+        
         for data in test_data:
-            data_id = data["annot_id"] if "annot_id" in data else data["data_id"] # NOTE
-            if os.path.exists(os.path.join(output_dir, f"{data_id}.json")):
-                # print(output_dir)
-                print(f"Skipping {data_id}: already processed successfully")
+            data_id = data["annot_id"] if "annot_id" in data else data["data_id"]
+            
+            if data_id in existing_results:
+                existing_result = existing_results[data_id]
+                if existing_result.get("success", False):
+                    print(f"Skipping {data_id}: already processed successfully")
+                else:
+                    print(f"Will retry {data_id}: previous attempt failed")
+                    failed_data_to_retry.append(data)
             else:
                 test_data_to_process.append(data)
-        print(f"Processing {len(test_data_to_process)} test cases...")
-
-        # Create kwargs dictionary with additional arguments
-        kwargs = {"max_tokens": args.max_tokens}
         
-        if args.max_workers > 1:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=args.max_workers) as executor:
-                futures = [executor.submit(solver.process_problem, data, output_dir, args.task_prompt, args.shot_num, **kwargs) for data in test_data_to_process]
-                for future in tqdm(concurrent.futures.as_completed(futures), total=len(futures)):
-                    future.result()
-        else:
-            for data in test_data_to_process:
-                solver.process_problem(data, output_dir, args.task_prompt, args.shot_num, **kwargs)
+        # Process failed results first (retry them)
+        if failed_data_to_retry:
+            print(f"Retrying {len(failed_data_to_retry)} failed problems...")
+            kwargs = {"max_tokens": args.max_tokens}
+            
+            if args.max_workers > 1:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=args.max_workers) as executor:
+                    futures = [executor.submit(solver.process_problem_with_retry, data, output_dir, args.task_prompt, args.shot_num, args.max_retries, **kwargs) for data in failed_data_to_retry]
+                    for future in tqdm(concurrent.futures.as_completed(futures), total=len(futures), desc="Retrying failed problems"):
+                        future.result()
+            else:
+                for data in failed_data_to_retry:
+                    solver.process_problem_with_retry(data, output_dir, args.task_prompt, args.shot_num, args.max_retries, **kwargs)
+        
+        # Process new problems
+        if test_data_to_process:
+            print(f"Processing {len(test_data_to_process)} new test cases...")
+            kwargs = {"max_tokens": args.max_tokens}
+            
+            if args.max_workers > 1:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=args.max_workers) as executor:
+                    futures = [executor.submit(solver.process_problem_with_retry, data, output_dir, args.task_prompt, args.shot_num, args.max_retries, **kwargs) for data in test_data_to_process]
+                    for future in tqdm(concurrent.futures.as_completed(futures), total=len(futures), desc="Processing new problems"):
+                        future.result()
+            else:
+                for data in test_data_to_process:
+                    solver.process_problem_with_retry(data, output_dir, args.task_prompt, args.shot_num, args.max_retries, **kwargs)
+
+        # Final summary
+        print("\n" + "="*50)
+        print("PROCESSING SUMMARY")
+        print("="*50)
+        print(f"Total test cases: {len(test_data)}")
+        print(f"Existing results loaded: {len(existing_results)}")
+        print(f"Failed problems retried: {len(failed_data_to_retry)}")
+        print(f"New problems processed: {len(test_data_to_process)}")
+        print(f"Output directory: {output_dir}")
+        print("="*50)
 
         print("Done!")
     

@@ -17,6 +17,7 @@ ADAPTER_NAME="ineqmath_lora"
 MODEL_NAME="Qwen3-14B-LoRA-ineqmath"
 TOKENS=40000
 PORT=8895  # Use different port to avoid conflicts
+MAX_RETRIES=3  # Number of retries for failed problems
 
 echo "=========================================="
 echo "Starting Qwen3-14B LoRA Model Evaluation"
@@ -42,6 +43,7 @@ fi
 
 echo "✓ All files validated"
 echo "✓ Using port: $PORT"
+echo "✓ Max retries: $MAX_RETRIES"
 
 # Run evaluation with LoRA support
 LABEL="${MODEL_NAME}_dev_tokens_${TOKENS}"
@@ -53,7 +55,7 @@ else
     OUTPUT_PATH="../../results/models_results_dev_data/"
 fi
 
-echo "Running solve.py with LoRA support..."
+echo "Running solve.py with LoRA support and retry mechanism..."
 python models/scripts/solve.py \
     --test_data_path $DEV_DATA_PATH \
     --output_path $OUTPUT_PATH \
@@ -66,7 +68,9 @@ python models/scripts/solve.py \
     --vllm_port $PORT \
     --enable_lora \
     --lora_modules "${ADAPTER_NAME}=${LORA_ADAPTER_PATH}" \
-    --max_lora_rank 32
+    --max_lora_rank 32 \
+    --max_retries $MAX_RETRIES \
+    --resume
 
 if [ $? -ne 0 ]; then
     echo "ERROR: Evaluation failed"
@@ -85,4 +89,5 @@ echo "=========================================="
 echo "✓ Evaluation completed successfully!"
 echo "Results: $OUTPUT_PATH$LABEL/results.json"
 echo "Port used: $PORT"
+echo "Max retries: $MAX_RETRIES"
 echo "==========================================" 

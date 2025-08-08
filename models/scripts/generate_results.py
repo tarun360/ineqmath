@@ -20,6 +20,9 @@ def natural_sort_key(s: str) -> List:
 def read_json_files(directory: str) -> List[Dict[str, Any]]:
     """Read all JSON files from the specified directory and return them as a list."""
     results = []
+    successful_count = 0
+    failed_count = 0
+    
     # Get all json files and sort them naturally
     json_files = [f for f in os.listdir(directory) if f.endswith('.json')]
     json_files.sort(key=natural_sort_key)
@@ -29,17 +32,38 @@ def read_json_files(directory: str) -> List[Dict[str, Any]]:
         try:
             with open(file_path, 'r') as f:
                 data = json.load(f)
-                # Reorder the dictionary to put data_id first
+                
+                # Count successful vs failed results
+                if data.get("success", False):
+                    successful_count += 1
+                else:
+                    failed_count += 1
+                
+                # Reorder the dictionary to put data_id/annot_id first
                 if 'data_id' in data:
                     reordered_data = {'data_id': data['data_id']}
                     for key, value in data.items():
                         if key != 'data_id':
                             reordered_data[key] = value
                     results.append(reordered_data)
+                elif 'annot_id' in data:
+                    reordered_data = {'annot_id': data['annot_id']}
+                    for key, value in data.items():
+                        if key != 'annot_id':
+                            reordered_data[key] = value
+                    results.append(reordered_data)
                 else:
                     results.append(data)
         except Exception as e:
             print(f"Error reading {filename}: {str(e)}")
+            failed_count += 1
+    
+    print(f"Results summary:")
+    print(f"  - Total results: {len(results)}")
+    print(f"  - Successful: {successful_count}")
+    print(f"  - Failed: {failed_count}")
+    print(f"  - Success rate: {successful_count/(successful_count+failed_count)*100:.1f}%" if (successful_count+failed_count) > 0 else "  - Success rate: N/A")
+    
     return results
 
 def main():
