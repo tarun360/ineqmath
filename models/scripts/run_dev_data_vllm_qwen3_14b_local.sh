@@ -1,57 +1,51 @@
 #!/bin/bash
 
 # ==============================================
-# This script is for evaluating local Qwen3-14B model on dev set using vLLM.
+# Evaluate Qwen3-14B (remote HF model via vLLM) on dev set
+# Works both locally and inside Docker (/workspace mount)
 # ==============================================
 
-# Define the direct model path and configuration
-LOCAL_MODEL_PATH="$HOME/.cache/huggingface/hub/models--unsloth--Qwen3-14B/snapshots/b8755c0b498d7b538068383748d6dc20397b4d1f"
-ENGINE_NAME="vllm-${LOCAL_MODEL_PATH}"
+# Model config (downloaded by vLLM at runtime)
+BASE_MODEL_ID="unsloth/Qwen3-14B-unsloth-bnb-4bit"
+ENGINE_NAME="vllm-${BASE_MODEL_ID}"
 MODEL_NAME="Qwen3-14B-local"
-TOKENS=10000
+TOKENS=40000
 
 # ==============================================
 # Validation and Setup
 # ==============================================
 
 echo "=========================================="
-echo "Starting Qwen3-14B Local Model Evaluation"
+echo "Starting Qwen3-14B Remote Model Evaluation"
 echo "=========================================="
 
-# Check if the model directory exists and has config.json
-if [ ! -d "$LOCAL_MODEL_PATH" ]; then
-    echo "ERROR: Local model directory not found at: $LOCAL_MODEL_PATH"
-    echo "Please ensure the model is downloaded and the path is correct."
-    exit 1
-fi
+echo "✓ Using base model: $BASE_MODEL_ID"
 
-if [ ! -f "$LOCAL_MODEL_PATH/config.json" ]; then
-    echo "ERROR: config.json not found in model directory: $LOCAL_MODEL_PATH"
-    echo "Please ensure the model was downloaded correctly."
-    exit 1
-fi
-
-echo "✓ Found model at: $LOCAL_MODEL_PATH"
-
-# Check if dev dataset exists
-DEV_DATA_PATH="../../data/json/dev.json"
-if [ ! -f "$DEV_DATA_PATH" ]; then
-    echo "ERROR: Dev dataset not found at: $DEV_DATA_PATH"
-    echo "Please ensure you have downloaded the dataset:"
-    echo "  cd ../../data"
-    echo "  wget https://huggingface.co/datasets/AI4Math/IneqMath/resolve/main/json/all.tar.gz"
-    echo "  tar -zxvf all.tar.gz"
-    exit 1
+echo "Detecting dev dataset..."
+# Check if dev dataset exists (support both local and docker paths)
+if [ -f "data/json/dev.json" ]; then
+  DEV_DATA_PATH="data/json/dev.json"
+elif [ -f "../../data/json/dev.json" ]; then
+  DEV_DATA_PATH="../../data/json/dev.json"
+else
+  echo "ERROR: Dev dataset not found at data/json/dev.json or ../../data/json/dev.json"
+  exit 1
 fi
 
 echo "✓ Found dev dataset at: $DEV_DATA_PATH"
+
+# Determine output path based on environment
+if [ -d "/workspace/scratch" ]; then
+  OUTPUT_PATH="/workspace/scratch/results/models_results_dev_data/"
+else
+  OUTPUT_PATH="../../results/models_results_dev_data/"
+fi
 
 # ==============================================
 # Model Evaluation
 # ==============================================
 
-echo "Running evaluation for local model: $MODEL_NAME"
-echo "Using model path: $LOCAL_MODEL_PATH"
+echo "Running evaluation for model: $MODEL_NAME"
 echo "Using engine name: $ENGINE_NAME"
 echo "Max tokens: $TOKENS"
 echo "Dataset: Dev set (100 problems)"
@@ -62,9 +56,9 @@ echo "----------------------------------------"
 echo "Step 1: Running solve.py..."
 echo "----------------------------------------"
 
-python solve.py \
+python models/scripts/solve.py \
     --test_data_path $DEV_DATA_PATH \
-    --output_path ../../results/models_results_dev_data/ \
+    --output_path $OUTPUT_PATH \
     --llm_engine_name "$ENGINE_NAME" \
     --run_label $LABEL \
     --use_cache \
@@ -82,8 +76,8 @@ echo "----------------------------------------"
 echo "Step 2: Running generate_results.py..."
 echo "----------------------------------------"
 
-python generate_results.py \
-    --result_dir ../../results/models_results_dev_data/ \
+python models/scripts/generate_results.py \
+    --result_dir $OUTPUT_PATH \
     --run_label $LABEL \
     --use_cache \
     --max_workers 16
@@ -96,18 +90,17 @@ fi
 
 echo "=========================================="
 echo "✓ Evaluation completed successfully!"
-echo "Results saved to: ../../results/models_results_dev_data/$LABEL/"
-echo "Combined results: ../../results/models_results_dev_data/$LABEL/results.json"
+echo "Results saved to: ${OUTPUT_PATH}${LABEL}/"
+echo "Combined results: ${OUTPUT_PATH}${LABEL}/results.json"
 echo "=========================================="
 
 # Display summary information
 echo ""
 echo "Summary:"
-echo "  Model: $MODEL_NAME"
-echo "  Model Path: $LOCAL_MODEL_PATH"
+echo "  Model: $MODEL_NAME (remote: $BASE_MODEL_ID)"
 echo "  Dataset: Dev set (100 problems)"
 echo "  Max tokens: $TOKENS"
-echo "  Results directory: ../../results/models_results_dev_data/$LABEL/"
+echo "  Results directory: ${OUTPUT_PATH}${LABEL}/"
 echo ""
 echo "Next steps:"
 echo "  1. Check the results.json file for evaluation metrics"
