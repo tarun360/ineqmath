@@ -7,6 +7,19 @@
 
 # Configuration
 BASE_MODEL_ID="unsloth/Qwen3-14B-unsloth-bnb-4bit"
+ 
+# Parse flags
+DOCKER_RUN=0
+for arg in "$@"; do
+  case $arg in
+    --docker|-d)
+      DOCKER_RUN=1
+      shift
+      ;;
+    *)
+      ;;
+  esac
+done
 # Use RAID-mounted path when running in Docker, fallback to home path for local testing
 if [ -d "/workspace/scratch/lora_model" ]; then
     LORA_ADAPTER_PATH="/workspace/scratch/lora_model"
@@ -31,13 +44,22 @@ if [ ! -d "$LORA_ADAPTER_PATH" ] || [ ! -f "$LORA_ADAPTER_PATH/adapter_model.saf
     exit 1
 fi
 
-# Check for dev dataset in different possible locations
-if [ -f "data/json/dev.json" ]; then
+# Set paths based on environment
+if [ "$DOCKER_RUN" -eq 1 ]; then
     DEV_DATA_PATH="data/json/dev.json"
-elif [ -f "../../data/json/dev.json" ]; then
-    DEV_DATA_PATH="../../data/json/dev.json"
+    OUTPUT_PATH="/workspace/scratch/results/models_results_dev_data/"
+    PY_SOLVE="models/scripts/solve.py"
+    PY_GEN="models/scripts/generate_results.py"
 else
-    echo "ERROR: Dev dataset not found in data/json/dev.json or ../../data/json/dev.json"
+    # Assume running from within models/scripts
+    DEV_DATA_PATH="../../data/json/dev.json"
+    OUTPUT_PATH="../../results/models_results_dev_data/"
+    PY_SOLVE="solve.py"
+    PY_GEN="generate_results.py"
+fi
+
+if [ ! -f "$DEV_DATA_PATH" ]; then
+    echo "ERROR: Dev dataset not found at $DEV_DATA_PATH"
     exit 1
 fi
 
@@ -48,15 +70,10 @@ echo "✓ Max retries: $MAX_RETRIES"
 # Run evaluation with LoRA support
 LABEL="${MODEL_NAME}_dev_tokens_${TOKENS}"
 
-# Determine output path based on environment
-if [ -d "/workspace/scratch" ]; then
-    OUTPUT_PATH="/workspace/scratch/results/models_results_dev_data/"
-else
-    OUTPUT_PATH="../../results/models_results_dev_data/"
-fi
+mkdir -p "$OUTPUT_PATH" || true
 
 echo "Running solve.py with LoRA support and retry mechanism..."
-python models/scripts/solve.py \
+python "$PY_SOLVE" \
     --test_data_path $DEV_DATA_PATH \
     --output_path $OUTPUT_PATH \
     --llm_engine_name "vllm-$BASE_MODEL_ID" \
@@ -79,7 +96,7 @@ fi
 
 # Generate results
 echo "Generating results..."
-python models/scripts/generate_results.py \
+python "$PY_GEN" \
     --result_dir $OUTPUT_PATH \
     --run_label "$LABEL" \
     --use_cache \

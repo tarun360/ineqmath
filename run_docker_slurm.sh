@@ -74,7 +74,7 @@ docker run -t \
   -v $CODE_DIR:/workspace \
   -v $SCRATCH_DIR:/workspace/scratch \
   $DOCKER_IMAGE \
-  bash -c "cd /workspace && chmod +x $SCRIPT_NAME && $SCRIPT_NAME" | tee -a docker_jobs/$SLURM_JOB_ID-log
+  bash -c "cd /workspace && chmod +x $SCRIPT_NAME && $SCRIPT_NAME --docker" | tee -a docker_jobs/$SLURM_JOB_ID-log
 
 # Copy results back to repository
 echo "Copying results back to repository..."
