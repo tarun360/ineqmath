@@ -10,10 +10,24 @@ BASE_MODEL_ID="unsloth/Qwen3-14B-unsloth-bnb-4bit"
 ENGINE_NAME="vllm-${BASE_MODEL_ID}"
 MODEL_NAME="Qwen3-14B-local"
 TOKENS=40000
+MAX_RETRIES=3
 
 # ==============================================
 # Validation and Setup
 # ==============================================
+
+# Parse flags
+DOCKER_RUN=0
+for arg in "$@"; do
+  case $arg in
+    --docker|-d)
+      DOCKER_RUN=1
+      shift
+      ;;
+    *)
+      ;;
+  esac
+done
 
 echo "=========================================="
 echo "Starting Qwen3-14B Remote Model Evaluation"
@@ -22,24 +36,30 @@ echo "=========================================="
 echo "✓ Using base model: $BASE_MODEL_ID"
 
 echo "Detecting dev dataset..."
-# Check if dev dataset exists (support both local and docker paths)
-if [ -f "data/json/dev.json" ]; then
+
+if [ "$DOCKER_RUN" -eq 1 ]; then
+  # Inside Docker: assume current working directory is repo root (/workspace)
   DEV_DATA_PATH="data/json/dev.json"
-elif [ -f "../../data/json/dev.json" ]; then
-  DEV_DATA_PATH="../../data/json/dev.json"
+  OUTPUT_PATH="/workspace/scratch/results/models_results_dev_data/"
+  PY_SOLVE="models/scripts/solve.py"
+  PY_GEN="models/scripts/generate_results.py"
 else
-  echo "ERROR: Dev dataset not found at data/json/dev.json or ../../data/json/dev.json"
+  # Outside Docker: assume running from within models/scripts
+  DEV_DATA_PATH="../../data/json/dev.json"
+  OUTPUT_PATH="../../results/models_results_dev_data/"
+  PY_SOLVE="solve.py"
+  PY_GEN="generate_results.py"
+fi
+
+if [ ! -f "$DEV_DATA_PATH" ]; then
+  echo "ERROR: Dev dataset not found at $DEV_DATA_PATH"
   exit 1
 fi
 
 echo "✓ Found dev dataset at: $DEV_DATA_PATH"
 
-# Determine output path based on environment
-if [ -d "/workspace/scratch" ]; then
-  OUTPUT_PATH="/workspace/scratch/results/models_results_dev_data/"
-else
-  OUTPUT_PATH="../../results/models_results_dev_data/"
-fi
+# Ensure output base exists (python will create subdirs)
+mkdir -p "$OUTPUT_PATH" || true
 
 # ==============================================
 # Model Evaluation
@@ -48,6 +68,7 @@ fi
 echo "Running evaluation for model: $MODEL_NAME"
 echo "Using engine name: $ENGINE_NAME"
 echo "Max tokens: $TOKENS"
+echo "Max retries: $MAX_RETRIES"
 echo "Dataset: Dev set (100 problems)"
 
 LABEL=${MODEL_NAME}_dev_tokens_${TOKENS}
@@ -56,7 +77,7 @@ echo "----------------------------------------"
 echo "Step 1: Running solve.py..."
 echo "----------------------------------------"
 
-python models/scripts/solve.py \
+python "$PY_SOLVE" \
     --test_data_path $DEV_DATA_PATH \
     --output_path $OUTPUT_PATH \
     --llm_engine_name "$ENGINE_NAME" \
@@ -64,7 +85,9 @@ python models/scripts/solve.py \
     --use_cache \
     --max_workers 3 \
     --max_tokens $TOKENS \
-    --test_num -1
+    --test_num -1 \
+    --max_retries $MAX_RETRIES \
+    --resume
 
 # Check if solve.py completed successfully
 if [ $? -ne 0 ]; then
@@ -76,7 +99,7 @@ echo "----------------------------------------"
 echo "Step 2: Running generate_results.py..."
 echo "----------------------------------------"
 
-python models/scripts/generate_results.py \
+python "$PY_GEN" \
     --result_dir $OUTPUT_PATH \
     --run_label $LABEL \
     --use_cache \
